@@ -254,10 +254,11 @@ function periodSpan(item) {
   const k = (+m[3] - +m[1]) * 12 + (+m[4] - +m[2]) + 1;
   return k >= 1 && k <= 12 ? k : 0;
 }
+const closed = d => String(d.status || '').startsWith('已');
+const usedRec = x => S.dues.some(o => o.recId === x.id || o.loanRec === x.id || (o.applied || []).includes(x.id));
 function genericSettle() {
   const T = td(); let k = 0, ch = false;
-  const used = x => S.dues.some(o => o.recId === x.id);
-  const closed = d => String(d.status || '').startsWith('已');
+  const used = usedRec;
   S.dues.forEach(d => {
     if (closed(d)) return;
     if (!d.created) { d.created = T; ch = true }
@@ -286,8 +287,88 @@ function genericSettle() {
   if (k) autoMsg += k;
   return k;
 }
+/* 借貸記錄 → 應收應付（只處理近 14 日內新記嘅，避免翻出舊帳）
+ * 以「類型＝借貸」判斷，唔使靠項目名：
+ *   支出：若對方有未結清嘅應付 → 當作還款（扣減／結清應付）；否則 → 借出去（建立應收）
+ *   收入：若對方有未結清嘅應收 → 當作收到還款（扣減／結清應收）；否則 → 借入（建立應付）
+ * 還款少於欠款時，欠款自動扣減，扣到零先結清。
+ * 對象：項目名包含經手人就用經手人；否則取項目名去掉「借／還／款／數字」後嘅文字（例：借舅母→舅母）。 */
+const partyOf = r => {
+  const it = r.item || '';
+  if (r.who && it.includes(r.who)) return r.who;
+  return it.replace(/[借還款\d\s.,，（）()]/g, '') || r.who || '';
+};
+const partyMatch = (d, r) => {
+  const p = partyOf(r), w = String(d.who || '');
+  return !!w && (w === p || w === r.who || (p && w.includes(p)) || String(r.item || '').includes(w));
+};
+function loanSync() {
+  const T = td(), lo = addD(T, -14); let k = 0, ch = false;
+  S.recs.filter(r => r.type === '借貸' && r.date >= lo && r.date <= T && !usedRec(r))
+    .sort((a, b) => a.date > b.date ? 1 : a.date < b.date ? -1 : 0).forEach(r => {
+      const it = r.item || '', out = n(r.exp) > 0, amt = out ? n(r.exp) : n(r.inc);
+      if (!(amt > 0)) return;
+      const open = dir => S.dues.filter(x => !closed(x) && x.dir === dir && x.cur === r.cur && n(x.amt) > 0 && partyMatch(x, r))
+        .sort((a, b) => (a.due || a.created || '9') > (b.due || b.created || '9') ? 1 : -1);
+      const owed = open(out ? '應付' : '應收')[0];          // 對方已有欠款 → 呢筆係還款
+      if (owed) {
+        if (amt >= n(owed.amt) - 0.005) { owed.status = out ? '已付' : '已收'; owed.paidDate = r.date; owed.recId = r.id }
+        else {
+          owed.origAmt = owed.origAmt || owed.amt; owed.amt = +(n(owed.amt) - amt).toFixed(2);
+          owed.note = ((owed.note || '') + ' 已還 ' + fmt(amt) + '（' + r.date + '）').trim(); (owed.applied = owed.applied || []).push(r.id);
+        }
+        k++; ch = true; return;
+      }
+      const dir = out ? '應收' : '應付';                      // 否則係新借出／借入
+      const dup = open(dir).find(d => Math.abs(n(d.amt) - amt) < 0.005);
+      if (dup) { (dup.applied = dup.applied || []).push(r.id); ch = true; return }
+      S.dues.push({ id: uid(), dir, who: partyOf(r), item: '借款（' + r.date + '）', amt, cur: r.cur, due: '', cat: '', note: '由「記錄」自動建立：' + it,
+        status: dir === '應收' ? '未收' : '未付', paidDate: '', created: T, loanRec: r.id });
+      k++; ch = true;
+    });
+  if (ch) { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch (e) {} }
+  if (k) say('已按「記錄」自動更新 ' + k + ' 項借貸提醒');
+  return ch ? Math.max(k, 1) : 0;
+}
+
+/* 租金：結清後自動生成下一期，令應收應付同待處理一直有下一期 */
+function rentDue(item, room, T) {
+  const L = String(item).replace(/–/g, '-'), y = +T.slice(0, 4);
+  const pick = (mo, da) => { let c = y + '-' + pad(mo) + '-' + pad(da); if (c < addD(T, -20)) c = (y + 1) + '-' + pad(mo) + '-' + pad(da); return c };
+  const m = /(\d{1,2})月份/.exec(L);
+  if (m && room.per === 'next' && room.day) { let mo = +m[1] - 1; if (mo < 1) mo = 12; return pick(mo, room.day) }
+  const c = /(\d{1,2})\/(\d{1,2})-(\d{1,2})\/(\d{1,2})/.exec(L);
+  if (c && room.per === 'cyc' && room.day) return addD(pick(+c[2], +c[1]), -1);
+  return '';
+}
+function rentNext() {
+  const T = td(); let ch = 0;
+  S.dues.filter(d => closed(d) && !d.nextMade && !d.rep && /租金/.test(d.item) && d.paidDate && d.paidDate >= addD(T, -90)).forEach(d => {
+    const room = S.rent && S.rent.rooms.find(r => d.who === '德昌 ' + r.n);
+    if (!room || !room.on) return;
+    d.nextMade = 1; ch++;
+    if (S.dues.some(x => x.who === d.who && /租金/.test(x.item) && !closed(x))) return;
+    const ni = shiftItem(d.item, 1);
+    if (ni === d.item || S.dues.some(x => x.who === d.who && x.item === ni)) return;
+    const nd = { ...d, id: uid(), item: ni, amt: n(room.rent) || d.amt, status: '未收', paidDate: '', recId: undefined, nextMade: 0, created: T, due: '' };
+    nd.due = rentDue(ni, room, T); S.dues.push(nd);
+  });
+  if (ch) { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch (e) {} }
+  return ch;
+}
+
 const _auto = window.autoSettle;
-window.autoSettle = function () { const r = _auto.apply(this, arguments); try { genericSettle() } catch (e) { console.warn('genericSettle', e) } return r };
+window.autoSettle = function () {
+  const r = _auto.apply(this, arguments);
+  try {
+    for (let i = 0; i < 4; i++) {                 // 新生成嘅提醒可能已經有收款，再跑多一次原有結清
+      const a = genericSettle(), b = loanSync(), c = rentNext();
+      if (!(a || b || c)) break;
+      _auto.apply(this, arguments);
+    }
+  } catch (e) { console.warn('autoSettle+', e) }
+  return r;
+};
 
 /* ---------- 網頁圖示（分頁圖示／加到手機主畫面）：貓＋屋 ---------- */
 (function setIcon() {
@@ -362,5 +443,5 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) sche
 window.addEventListener('online', () => schedule(500));
 setInterval(tick, 30000);
 if (ok()) schedule(800);
-window.catSync = { sync, mergeState, genericSettle, status: () => ({ stText, stCls, rev }) };
+window.catSync = { sync, mergeState, genericSettle, loanSync, rentNext, status: () => ({ stText, stCls, rev }) };
 })();
