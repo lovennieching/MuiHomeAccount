@@ -315,6 +315,29 @@ window.autoSettle = function () { const r = _auto.apply(this, arguments); try { 
   } catch (e) {}
 })();
 
+/* ---------- 「新增記錄」「新增應收應付」「顯示已結清」放到頁面右上角 ---------- */
+try {
+  const st = document.createElement('style');
+  st.textContent = 'header{position:relative}#topact{position:absolute;right:14px;top:calc(10px + env(safe-area-inset-top,0px));display:flex;gap:6px;align-items:center}' +
+    '#topact .row2{margin:0;flex-wrap:nowrap;gap:6px}#topact button{padding:5px 10px;font-size:13px;white-space:nowrap}';
+  document.head.appendChild(st);
+  const hd = document.querySelector('header');
+  const top = document.createElement('div'); top.id = 'topact'; hd.appendChild(top);
+  const rows = ['rec', 'due'].map(id => {
+    const sec = document.getElementById(id), row = sec.querySelector('.row2');
+    return { id, row, parent: row.parentNode, ref: row.nextSibling };
+  });
+  const place = tab => rows.forEach(r => {
+    if (r.id === tab) top.appendChild(r.row);
+    else if (r.row.parentNode === top) r.parent.insertBefore(r.row, r.ref);
+  });
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('#tabs button');
+    if (b && b.dataset.t) place(b.dataset.t);
+  });
+  const on = document.querySelector('#tabs button.on'); if (on) place(on.dataset.t);
+} catch (e) { console.warn('topact', e) }
+
 /* ---------- 掛入主程式 ---------- */
 const _save = window.save;
 window.save = function () { const r = _save.apply(this, arguments); schedule(1500); return r };
