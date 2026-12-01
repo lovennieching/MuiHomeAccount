@@ -289,6 +289,32 @@ function genericSettle() {
 const _auto = window.autoSettle;
 window.autoSettle = function () { const r = _auto.apply(this, arguments); try { genericSettle() } catch (e) { console.warn('genericSettle', e) } return r };
 
+/* ---------- 網頁圖示（分頁圖示／加到手機主畫面）：貓＋屋 ---------- */
+(function setIcon() {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2f6f68"/>' +
+    '<path d="M8 32 32 10l24 22" fill="none" stroke="#f2e3c6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M14 30v24h36V30" fill="#f2e3c6"/><rect x="40" y="14" width="6" height="11" fill="#f2e3c6"/>' +
+    '<path d="M21 46 20 33l7 5h10l7-5-1 13a11 9 0 0 1-22 0z" fill="#e8923a"/>' +
+    '<circle cx="28" cy="42" r="1.7" fill="#1f2d2b"/><circle cx="36" cy="42" r="1.7" fill="#1f2d2b"/>' +
+    '<path d="M30.5 46h3l-1.5 2z" fill="#b5483f"/></svg>';
+  const url = 'data:image/svg+xml,' + encodeURIComponent(svg);
+  const put = (rel, href, type) => {
+    document.querySelectorAll('link[rel="' + rel + '"]').forEach(x => x.remove());
+    const l = document.createElement('link'); l.rel = rel; l.href = href; if (type) l.type = type;
+    document.head.appendChild(l);
+  };
+  try {
+    put('icon', url, 'image/svg+xml');
+    const img = new Image();               // iOS 加到主畫面要 PNG：用 canvas 轉一次
+    img.onload = () => { try {
+      const c = document.createElement('canvas'); c.width = c.height = 180;
+      c.getContext('2d').drawImage(img, 0, 0, 180, 180);
+      put('apple-touch-icon', c.toDataURL('image/png'));
+    } catch (e) {} };
+    img.src = url;
+  } catch (e) {}
+})();
+
 /* ---------- 掛入主程式 ---------- */
 const _save = window.save;
 window.save = function () { const r = _save.apply(this, arguments); schedule(1500); return r };
