@@ -240,6 +240,55 @@ document.addEventListener('click', e => {
   if (t && ok()) { e.stopImmediatePropagation(); e.preventDefault(); say('同步開啟中：請先按「停止同步」，再清除本機資料') }
 }, true);
 
+/* ---------- 應收應付：自動結清（一般項目）＋自動生成下一期 ----------
+ * 主程式原本只會自動結清「租金」同「德昌固定開支」。這裡補上其他項目：
+ * 1) 只要「記錄」內有一筆：同一個人（記錄經手人或項目名包含對象）、同幣種、金額相同、
+ *    方向相符（應收＝收入／應付＝支出），日期不早於該提醒建立時間 → 自動標為已收／已付。
+ * 2) 項目名帶「2026-07 至 2026-11」呢類期間，結清後（自動或手動）自動生成下一期。
+ */
+try { [[4, '每4個月'], [5, '每5個月']].forEach(([m, l]) => { if (!RL[m]) { RL[m] = l; RV[l] = m } }) } catch (e) {}
+
+function periodSpan(item) {
+  const m = /(\d{4})-(\d{2})\s*至\s*(\d{4})-(\d{2})/.exec(item || '');
+  if (!m) return 0;
+  const k = (+m[3] - +m[1]) * 12 + (+m[4] - +m[2]) + 1;
+  return k >= 1 && k <= 12 ? k : 0;
+}
+function genericSettle() {
+  const T = td(); let k = 0, ch = false;
+  const used = x => S.dues.some(o => o.recId === x.id);
+  const closed = d => String(d.status || '').startsWith('已');
+  S.dues.forEach(d => {
+    if (closed(d)) return;
+    if (!d.created) { d.created = T; ch = true }
+    const roomRent = S.rent && S.rent.rooms.some(r => d.who === '德昌 ' + r.n) && /租金/.test(d.item);
+    const cost = d.who === '德昌' && S.rent && S.rent.costs.some(c => d.item.startsWith(c.n));
+    if (roomRent || cost || /水電儲值/.test(d.item) || !(n(d.amt) > 0) || String(d.who || '').length < 2) return;
+    const low = d.due && addD(d.due, -45) < d.created ? addD(d.due, -45) : d.created;
+    const f = d.dir === '應收' ? 'inc' : 'exp';
+    const rec = S.recs.filter(r => !used(r) && r.type !== '換匯' && r.cur === d.cur && n(r[f]) > 0 &&
+      Math.abs(n(r[f]) - n(d.amt)) < 0.005 && r.date >= low && r.date <= T &&
+      (r.who === d.who || String(r.item || '').includes(d.who)))
+      .sort((a, b) => a.date > b.date ? 1 : a.date < b.date ? -1 : 0)[0];
+    if (!rec) return;
+    d.status = d.dir === '應收' ? '已收' : '已付'; d.paidDate = rec.date; d.recId = rec.id; k++; ch = true;
+    if (d.rep > 0) spawn(d, rec.date);
+  });
+  // 有期間嘅項目（例如「2026-07 至 2026-11」）近 90 日內結清而未生成下一期 → 自動生成
+  S.dues.filter(d => closed(d) && !d.rep && !d.nextMade && d.paidDate && d.paidDate >= addD(T, -90) && periodSpan(d.item)).forEach(d => {
+    const sp = periodSpan(d.item), ni = shiftItem(d.item, sp);
+    d.nextMade = 1; ch = true;
+    if (S.dues.some(x => x.who === d.who && x.dir === d.dir && x.item === ni)) return;
+    S.dues.push({ ...d, id: uid(), item: ni, due: addM(d.paidDate, sp), status: d.dir === '應收' ? '未收' : '未付', paidDate: '', recId: undefined, nextMade: 0, created: T, rep: 0 });
+    k++;
+  });
+  if (ch) { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch (e) {} }
+  if (k) autoMsg += k;
+  return k;
+}
+const _auto = window.autoSettle;
+window.autoSettle = function () { const r = _auto.apply(this, arguments); try { genericSettle() } catch (e) { console.warn('genericSettle', e) } return r };
+
 /* ---------- 掛入主程式 ---------- */
 const _save = window.save;
 window.save = function () { const r = _save.apply(this, arguments); schedule(1500); return r };
@@ -264,5 +313,5 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) sche
 window.addEventListener('online', () => schedule(500));
 setInterval(tick, 30000);
 if (ok()) schedule(800);
-window.catSync = { sync, mergeState, status: () => ({ stText, stCls, rev }) };
+window.catSync = { sync, mergeState, genericSettle, status: () => ({ stText, stCls, rev }) };
 })();
