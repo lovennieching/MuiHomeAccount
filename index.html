@@ -70,7 +70,7 @@ form label{display:block;font-size:13px;color:var(--mut);margin-top:10px}form in
 <section id="fd">
  <div id="fdsum"></div><div id="fdlist"></div>
  <div class="row2"><button class="b g" id="fdt">顯示已完結</button></div>
- <p style="color:var(--mut);font-size:13px">定期由「記錄」自動整理：存入時新增一筆類型「投資」、項目寫成「Fungi Mox 3mth定期 261105」；取回時項目寫「定期完 261105」；利息另記一筆「定期利息」。</p>
+ <p style="color:var(--mut);font-size:13px">定期由「記錄」自動整理：存入時新增一筆類型「投資」、項目寫成「Fungi Mox 3mth定期 261105」；取回時項目寫「定期完 261105」；利息另記一筆「定期利息」。撳卡片可編輯存入記錄，亦可揀「編輯利息」「編輯完結」。</p>
 </section>
 <section id="set">
  <h2>備份與匯入</h2>
@@ -111,18 +111,20 @@ const dep=u=>S.recs.reduce((t,r)=>r.cur!==u||r.type!=='投資'?t:/定期完/.tes
 function addM(d,m){const [y,mo,da]=d.split('-').map(Number),t=new Date(Date.UTC(y,mo-1+m,1)),last=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate();t.setUTCDate(Math.min(da,last));return t.toISOString().slice(0,10)}
 function fixeds(){const R=S.recs,out=[];
  R.forEach((r,i)=>{if(r.type!=='投資'||!(n(r.exp)>0)||/定期完/.test(r.item))return;const m=/定期\s*(\d{6})/.exec(r.item);if(!m)return;
-  const code=m[1],mt=/(\d+)\s*mth/i.exec(r.item),mon=mt?+mt[1]:0;let intr=n(r.inc);
-  for(let j=i+1;j<R.length;j++){const x=R[j];if(x.date!==r.date||x.cur!==r.cur)break;if(/利息/.test(x.item)){intr+=n(x.inc);break}if(/定期/.test(x.item))break}
-  if(!intr&&i>0){const y=R[i-1];if(y.date===r.date&&y.cur===r.cur&&/利息/.test(y.item))intr=n(y.inc)}
+  const code=m[1],mt=/(\d+)\s*mth/i.exec(r.item),mon=mt?+mt[1]:0;let intr=n(r.inc),iid=intr?r.id:'';
+  for(let j=i+1;j<R.length;j++){const x=R[j];if(x.date!==r.date||x.cur!==r.cur)break;if(/利息/.test(x.item)){intr+=n(x.inc);iid=x.id;break}if(/定期/.test(x.item))break}
+  if(!intr&&i>0){const y=R[i-1];if(y.date===r.date&&y.cur===r.cur&&/利息/.test(y.item)){intr=n(y.inc);iid=y.id}}
   const c=R.find(x=>x.type==='投資'&&n(x.inc)>0&&new RegExp('定期完\\s*'+code).test(x.item));
-  out.push({code,who:r.who,cur:r.cur,open:r.date,mon,pr:n(r.exp),intr,mat:mon?addM(r.date,mon):'',done:c?c.date:'',back:c?n(c.inc):0})});
+  out.push({code,who:r.who,cur:r.cur,open:r.date,mon,pr:n(r.exp),intr,mat:mon?addM(r.date,mon):'',done:c?c.date:'',back:c?n(c.inc):0,rid:r.id,iid,cid:c?c.id:''})});
  return out}
 function drawFd(){const a=fixeds(),act=a.filter(x=>!x.done).sort((x,y)=>(x.mat||'9')>(y.mat||'9')?1:-1),dn=a.filter(x=>x.done).sort((x,y)=>y.open>x.open?1:-1);
  const tot=CUR.map(u=>[u,act.filter(x=>x.cur===u).reduce((s,x)=>s+x.pr,0)]).filter(x=>x[1]>0);
  $('#fdsum').innerHTML=`<h2>進行中 ${act.length} 張</h2>`+(tot.length?`<div class="bal">${tot.map(([u,v])=>`<div><small>${u} 本金合計</small><strong>${fmt(v)}</strong></div>`).join('')}</div>`:'');
  const card=x=>{const k=x.mat?dayDiff(x.mat):null,st=x.done?'':k===null?'':k<0?'late':k<=14?'soon':'';
   const right=x.done?`已完結<div class="s">${x.done} 取回 ${x.cur} ${fmt(x.back)}</div>`:k===null?'進行中':k<0?`已過到期日 ${-k} 日<div class="s">未記完結</div>`:k===0?'今日到期':`尚有 ${k} 日<div class="s">到期 ${x.mat}</div>`;
-  return `<div class="item ${st}" style="cursor:default"><div class="l"><div class="t">${esc(x.who)} ${x.cur} ${fmt(x.pr)}</div><div class="s"><span class="tag">${x.mon?x.mon+' 個月':'期數未知'}</span><span class="tag">${x.code}</span>${x.open} 存入${x.mat?'，到期 '+x.mat:''}</div><div class="s">利息 ${x.intr?fmt(x.intr)+(x.mon?`（年化約 ${(x.intr/x.pr*12/x.mon*100).toFixed(2)}%）`:''):'未有記錄'}</div></div><div class="amt" style="font-weight:600">${right}</div></div>`};
+  const bt=(id,l)=>`<button class="b g" style="padding:2px 10px;font-size:12px" data-edit="rec" data-id="${id}">${l}</button>`;
+  const acts=`<div class="row2" style="margin:4px 0 0">${bt(x.rid,'編輯存入')}${x.iid&&x.iid!==x.rid?bt(x.iid,'編輯利息'):''}${x.cid?bt(x.cid,'編輯完結'):''}</div>`;
+  return `<div class="item ${st}" data-edit="rec" data-id="${x.rid}"><div class="l"><div class="t">${esc(x.who)} ${x.cur} ${fmt(x.pr)}</div><div class="s"><span class="tag">${x.mon?x.mon+' 個月':'期數未知'}</span><span class="tag">${x.code}</span>${x.open} 存入${x.mat?'，到期 '+x.mat:''}</div><div class="s">利息 ${x.intr?fmt(x.intr)+(x.mon?`（年化約 ${(x.intr/x.pr*12/x.mon*100).toFixed(2)}%）`:''):'未有記錄'}</div>${acts}</div><div class="amt" style="font-weight:600">${right}</div></div>`};
  $('#fdlist').innerHTML=(act.length?act.map(card).join(''):'<div class="empty">冇進行中嘅定期</div>')+(showFd?'<h2>已完結</h2>'+(dn.length?dn.map(card).join(''):'<div class="empty">未有已完結定期</div>'):'');
  $('#fdt').textContent=showFd?'隱藏已完結':'顯示已完結（'+dn.length+'）'}
 const PAL=['#2f6f68','#c98a0b','#b5483f','#5b7fb5','#8a6bb0','#6aa84f','#d17a9a','#8c8c8c'];
@@ -184,7 +186,7 @@ function drawCh(){const f=$('#c1').value,t=$('#c2').value,incl=$('#ci').checked,
  <div class="cc"><h3>結餘走勢（每月月底，現金不含定存）</h3>${lineSvg(se,ms.map(k=>k.slice(2).replace('-','/')))}${one?'':`<div class="lg" style="display:flex;gap:14px;flex:none">${se.map(q=>`<div>${sw(q.col)}<span>${q.name}</span></div>`).join('')}</div>`}</div>`
  +(miss.length?`<div class="s" style="color:var(--mut)">${miss.join('、')} 此期間冇記錄，未有顯示。</div>`:'')}
 const DEF={rooms:[{n:'Rm1',on:1,rent:3500,day:6,w:14,e:1.5,note:'',w0:319,e0:1634,pre:1,bal:-1039.5,log:[],per:'cyc'},{n:'Rm2',on:0,rent:4000,day:0,w:14,e:1.5,note:'暫未出租',w0:'',e0:'',per:''},{n:'Rm3',on:1,rent:4000,day:24,w:0,e:0,note:'代理代收租金及水電',w0:'',e0:'',per:'next'}],
- costs:[{n:'管理費',amt:650,unit:'每月',months:[1,4,7,10],day:0,note:'每季繳付'},{n:'電費',amt:1500,unit:'每期',months:[2,4,6,8,10,12],day:27,note:'依帳單，約 1,000 至 2,100'},{n:'水費',amt:0,unit:'每期',months:[],day:0,note:'依帳單，繳費時間未知'},{n:'差餉',amt:0,unit:'每期',months:[1,4,7,10],day:0,note:'依帳單'}]};
+costs:[{n:'管理費',amt:650,unit:'每月',months:[1,4,7,10],day:0,note:'每季繳付'},{n:'電費',amt:1500,unit:'每期',months:[2,4,6,8,10,12],day:27,note:'依帳單，約 1,000 至 2,100'},{n:'水費',amt:0,unit:'每期',months:[],day:0,note:'依帳單，繳費時間未知'},{n:'差餉',amt:0,unit:'每期',months:[1,4,7,10],day:0,note:'依帳單'}]};
 const f0=v=>n(v).toLocaleString('en-US',{maximumFractionDigits:0}),pad=x=>String(x).padStart(2,'0'),byD=(a,b)=>b.date>a.date?1:-1;
 function nextOcc(ms,day){const d=new Date(),T=td();let y=d.getFullYear(),m=d.getMonth()+1;for(let i=0;i<26;i++){if(ms.includes(m)){const x=`${y}-${pad(m)}-${pad(day||1)}`;if(x>=T)return x}if(++m>12){m=1;y++}}return''}
 const PERV={'不顯示':'','交租日翌日起算一個月（例 7/11–6/12）':'cyc','下一個月份（例 11月份）':'next','當月份':'cur'},PERL=Object.fromEntries(Object.entries(PERV).map(([k,v])=>[v,k]));
