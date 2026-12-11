@@ -68,6 +68,7 @@ form label{display:block;font-size:13px;color:var(--mut);margin-top:10px}form in
  <div id="duelist"></div>
 </section>
 <section id="fd">
+ <div class="row2"><button class="b" id="fdn">新增定期</button></div>
  <div id="fdsum"></div><div id="fdlist"></div>
  <div class="row2"><button class="b g" id="fdt">顯示已完結</button></div>
  <p style="color:var(--mut);font-size:13px">定期由「記錄」自動整理：存入時新增一筆類型「投資」、項目寫成「Fungi Mox 3mth定期 261105」；取回時項目寫「定期完 261105」；利息另記一筆「定期利息」。撳卡片可編輯存入記錄，亦可揀「編輯利息」「編輯完結」。</p>
@@ -117,13 +118,27 @@ function fixeds(){const R=S.recs,out=[];
   const c=R.find(x=>x.type==='投資'&&n(x.inc)>0&&new RegExp('定期完\\s*'+code).test(x.item));
   out.push({code,who:r.who,cur:r.cur,open:r.date,mon,pr:n(r.exp),intr,mat:mon?addM(r.date,mon):'',done:c?c.date:'',back:c?n(c.inc):0,rid:r.id,iid,cid:c?c.id:''})});
  return out}
+function openFdNew(){const f=$('#frm');
+ f.innerHTML=`<h2 style="margin-top:0;color:var(--tx)">新增定期</h2>`+field('date','存入日期','date',td())+field('who','經手人','sel','Fungi',WHO)+field('bank','銀行','text','Mox')+field('cur','幣種','sel','HKD',CUR)+field('amt','本金','number','')+field('mon','期數（個月）','number','3')+field('code','代碼（6位數字；留空＝存入日期 YYMMDD）','text','')+field('intr','利息（可留空，之後再記）','number','')+`<p class="s" style="color:var(--mut);font-size:13px">儲存後會喺「記錄」新增：存入（類型投資，支出）；有填利息就同日再加一筆「定期利息」。</p><div class="row2"><button class="b" value="ok">儲存</button><button class="b g" value="x" formnovalidate>取消</button></div>`;
+ f.onsubmit=e=>{if(e.submitter&&e.submitter.value==='x')return;const fd=Object.fromEntries(new FormData(f)),a=n(fd.amt),mon=Math.round(n(fd.mon)),code=(fd.code||'').trim()||fd.date.slice(2).replace(/-/g,'');
+  const bad=m=>{e.preventDefault();say(m)};
+  if(a<=0)return bad('請輸入本金');if(mon<1)return bad('請輸入期數（個月）');if(!/^\d{6}$/.test(code))return bad('代碼要係 6 位數字');if(fixeds().some(x=>x.code===code))return bad('已有相同代碼嘅定期');
+  S.recs.push({id:uid(),date:fd.date,item:`${fd.who} ${fd.bank.trim()?fd.bank.trim()+' ':''}${mon}mth定期 ${code}`,type:'投資',cat:'投資',who:fd.who,cur:fd.cur,inc:0,exp:a});
+  if(n(fd.intr)>0)S.recs.push({id:uid(),date:fd.date,item:`${fd.who} 定期利息 ${code}`,type:'收入',cat:'投資',who:fd.who,cur:fd.cur,inc:n(fd.intr),exp:0});
+  save();say(`已新增定期 ${code}`)};
+ $('#dlg').showModal()}
+function openFdDone(code){const x=fixeds().find(q=>q.code===code);if(!x)return;const f=$('#frm');
+ f.innerHTML=`<h2 style="margin-top:0;color:var(--tx)">定期完結</h2><p style="margin:0;color:var(--mut)">${esc(x.who)} ${x.cur} ${fmt(x.pr)}（${x.code}）</p>`+field('date','取回日期','date',td())+field('amt','取回本金','number',x.pr)+`<p class="s" style="color:var(--mut);font-size:13px">只填本金；利息請喺存入嗰日記錄。儲存後會新增一筆「定期完 ${x.code}」（類型投資，收入）。</p><div class="row2"><button class="b" value="ok">儲存</button><button class="b g" value="x" formnovalidate>取消</button></div>`;
+ f.onsubmit=e=>{if(e.submitter&&e.submitter.value==='x')return;const fd=Object.fromEntries(new FormData(f)),a=n(fd.amt);if(a<=0){e.preventDefault();say('請輸入取回金額');return}
+  S.recs.push({id:uid(),date:fd.date,item:`${x.who} 定期完 ${x.code}`,type:'投資',cat:'投資',who:x.who,cur:x.cur,inc:a,exp:0});save();say(`已記錄定期 ${x.code} 完結`)};
+ $('#dlg').showModal()}
 function drawFd(){const a=fixeds(),act=a.filter(x=>!x.done).sort((x,y)=>(x.mat||'9')>(y.mat||'9')?1:-1),dn=a.filter(x=>x.done).sort((x,y)=>y.open>x.open?1:-1);
  const tot=CUR.map(u=>[u,act.filter(x=>x.cur===u).reduce((s,x)=>s+x.pr,0)]).filter(x=>x[1]>0);
  $('#fdsum').innerHTML=`<h2>進行中 ${act.length} 張</h2>`+(tot.length?`<div class="bal">${tot.map(([u,v])=>`<div><small>${u} 本金合計</small><strong>${fmt(v)}</strong></div>`).join('')}</div>`:'');
  const card=x=>{const k=x.mat?dayDiff(x.mat):null,st=x.done?'':k===null?'':k<0?'late':k<=14?'soon':'';
   const right=x.done?`已完結<div class="s">${x.done} 取回 ${x.cur} ${fmt(x.back)}</div>`:k===null?'進行中':k<0?`已過到期日 ${-k} 日<div class="s">未記完結</div>`:k===0?'今日到期':`尚有 ${k} 日<div class="s">到期 ${x.mat}</div>`;
   const bt=(id,l)=>`<button class="b g" style="padding:2px 10px;font-size:12px" data-edit="rec" data-id="${id}">${l}</button>`;
-  const acts=`<div class="row2" style="margin:4px 0 0">${bt(x.rid,'編輯存入')}${x.iid&&x.iid!==x.rid?bt(x.iid,'編輯利息'):''}${x.cid?bt(x.cid,'編輯完結'):''}</div>`;
+  const acts=`<div class="row2" style="margin:4px 0 0">${bt(x.rid,'編輯存入')}${x.iid&&x.iid!==x.rid?bt(x.iid,'編輯利息'):''}${x.cid?bt(x.cid,'編輯完結'):''}${x.done?'':`<button class="b" style="padding:2px 10px;font-size:12px" data-fdone="${x.code}">完結</button>`}</div>`;
   return `<div class="item ${st}" data-edit="rec" data-id="${x.rid}"><div class="l"><div class="t">${esc(x.who)} ${x.cur} ${fmt(x.pr)}</div><div class="s"><span class="tag">${x.mon?x.mon+' 個月':'期數未知'}</span><span class="tag">${x.code}</span>${x.open} 存入${x.mat?'，到期 '+x.mat:''}</div><div class="s">利息 ${x.intr?fmt(x.intr)+(x.mon?`（年化約 ${(x.intr/x.pr*12/x.mon*100).toFixed(2)}%）`:''):'未有記錄'}</div>${acts}</div><div class="amt" style="font-weight:600">${right}</div></div>`};
  $('#fdlist').innerHTML=(act.length?act.map(card).join(''):'<div class="empty">冇進行中嘅定期</div>')+(showFd?'<h2>已完結</h2>'+(dn.length?dn.map(card).join(''):'<div class="empty">未有已完結定期</div>'):'');
  $('#fdt').textContent=showFd?'隱藏已完結':'顯示已完結（'+dn.length+'）'}
@@ -414,6 +429,8 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,.it
  if(t.dataset.tp!==undefined)return topUp(+t.dataset.tp);
  if(t.dataset.tr!==undefined)return topRemind(+t.dataset.tr);
  if(t.dataset.go)return document.querySelector(`#tabs [data-t=${t.dataset.go}]`).click();
+ if(t.dataset.fdone)return openFdDone(t.dataset.fdone);
+ if(t.id==='fdn')return openFdNew();
  if(t.dataset.add)return openForm(t.dataset.add);
  if(t.dataset.done)return openDone(t.dataset.done);
  if(t.dataset.edit)return openForm(t.dataset.edit,t.dataset.id);
